@@ -61,47 +61,75 @@ export async function onRequestPost(context: {
     }
 
     const apiUrl = 'https://api.siliconflow.cn/v1/chat/completions'
+    const MAX_RETRIES = 2
 
     let siliconflowResponse: Response
-    try {
-      siliconflowResponse = await fetch(apiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify(body),
-      })
-    } catch (e: any) {
-      return new Response(
-        JSON.stringify({ error: `连接硅基流动 API 失败: ${e.message}，请检查网络连接或 API 地址是否正确` }),
-        { status: 502, headers: JSON_HEADERS }
-      )
+    let lastErrorText = ''
+
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      try {
+        siliconflowResponse = await fetch(apiUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify(body),
+        })
+      } catch (e: any) {
+        if (attempt < MAX_RETRIES) {
+          const waitMs = Math.pow(2, attempt) * 1000
+          await new Promise(resolve => setTimeout(resolve, waitMs))
+          continue
+        }
+        return new Response(
+          JSON.stringify({ error: `连接硅基流动 API 失败: ${e.message}，请检查网络连接或 API 地址是否正确` }),
+          { status: 502, headers: JSON_HEADERS }
+        )
+      }
+
+      // 429 限流 -> 指数退避重试
+      if (siliconflowResponse.status === 429 && attempt < MAX_RETRIES) {
+        let retryAfter = 0
+        const retryHeader = siliconflowResponse.headers.get('retry-after')
+        if (retryHeader) {
+          retryAfter = parseInt(retryHeader, 10) * 1000
+        }
+        const waitMs = retryAfter > 0 ? retryAfter : Math.pow(2, attempt) * 2000
+        await new Promise(resolve => setTimeout(resolve, waitMs))
+        continue
+      }
+
+      // 其他错误或成功 -> 跳出
+      break
     }
 
-    if (!siliconflowResponse.ok) {
+    // 最终仍然失败
+    if (!siliconflowResponse!.ok) {
       let errorText = ''
       try {
-        errorText = await siliconflowResponse.text()
+        errorText = await siliconflowResponse!.text()
       } catch {
         errorText = '(无法读取错误响应体)'
       }
 
-      let errorMessage = `硅基流动 API 错误 (${siliconflowResponse.status})`
+      let errorMessage = `硅基流动 API 错误 (${siliconflowResponse!.status})`
 
-      if (siliconflowResponse.status === 401) {
+      if (siliconflowResponse!.status === 401) {
         errorMessage += '：API Key 无效或已过期，请检查 SILICONFLOW_API_KEY 是否正确'
-      } else if (siliconflowResponse.status === 404) {
+      } else if (siliconflowResponse!.status === 403) {
+        errorMessage += '：模型已下线或被禁用，请切换其他模型'
+      } else if (siliconflowResponse!.status === 404) {
         errorMessage += '：模型不存在或 API 地址错误，请检查模型名称是否正确'
-      } else if (siliconflowResponse.status === 429) {
-        errorMessage += '：请求频率超限，请稍后再试'
-      } else if (siliconflowResponse.status >= 500) {
+      } else if (siliconflowResponse!.status === 429) {
+        errorMessage += '：请求频率超限（已自动重试2次），请稍后再试或切换免费模型'
+      } else if (siliconflowResponse!.status >= 500) {
         errorMessage += '：硅基流动服务器错误'
       }
 
       return new Response(
         JSON.stringify({ error: `${errorMessage}。详情: ${errorText}` }),
-        { status: siliconflowResponse.status, headers: JSON_HEADERS }
+        { status: siliconflowResponse!.status, headers: JSON_HEADERS }
       )
     }
 
