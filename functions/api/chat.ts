@@ -62,74 +62,98 @@ export async function onRequestPost(context: {
 
     const apiUrl = 'https://api.siliconflow.cn/v1/chat/completions'
     const MAX_RETRIES = 2
+    // 付费模型 429 时自动降级到这个免费模型
+    const FREE_FALLBACK_MODEL = 'Qwen/Qwen2-7B-Instruct'
 
-    let siliconflowResponse: Response
-    let lastErrorText = ''
+    // 免费模型列表（限流独立，不与付费模型共享额度）
+    const FREE_MODELS = [
+      'Qwen/Qwen2-7B-Instruct',
+      'Qwen/Qwen2-1.5B-Instruct',
+      'THUDM/glm-4-9b-chat',
+      'internlm/internlm2_5-7b-chat',
+    ]
 
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-      try {
-        siliconflowResponse = await fetch(apiUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify(body),
-        })
-      } catch (e: any) {
-        if (attempt < MAX_RETRIES) {
-          const waitMs = Math.pow(2, attempt) * 1000
+    const isFreeModel = (modelId: string) => FREE_MODELS.includes(modelId)
+
+    async function tryFetchWithModel(modelId: string, maxAttempts: number): Promise<{ response: Response; wasRateLimited: boolean }> {
+      const requestBody = { ...body, model: modelId }
+      let lastResponse!: Response
+
+      for (let attempt = 0; attempt <= maxAttempts; attempt++) {
+        try {
+          lastResponse = await fetch(apiUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify(requestBody),
+          })
+        } catch (e) {
+          if (attempt < maxAttempts) {
+            await new Promise(resolve => setTimeout(resolve, Math.pow(2, attempt) * 1000))
+            continue
+          }
+          throw e
+        }
+
+        // 429 -> 退避重试
+        if (lastResponse.status === 429 && attempt < maxAttempts) {
+          let retryAfter = 0
+          const retryHeader = lastResponse.headers.get('retry-after')
+          if (retryHeader) retryAfter = parseInt(retryHeader, 10) * 1000
+          const waitMs = retryAfter > 0 ? retryAfter : Math.pow(2, attempt) * 2000
           await new Promise(resolve => setTimeout(resolve, waitMs))
           continue
         }
-        return new Response(
-          JSON.stringify({ error: `连接硅基流动 API 失败: ${e.message}，请检查网络连接或 API 地址是否正确` }),
-          { status: 502, headers: JSON_HEADERS }
-        )
+
+        return { response: lastResponse, wasRateLimited: lastResponse.status === 429 }
       }
 
-      // 429 限流 -> 指数退避重试
-      if (siliconflowResponse.status === 429 && attempt < MAX_RETRIES) {
-        let retryAfter = 0
-        const retryHeader = siliconflowResponse.headers.get('retry-after')
-        if (retryHeader) {
-          retryAfter = parseInt(retryHeader, 10) * 1000
-        }
-        const waitMs = retryAfter > 0 ? retryAfter : Math.pow(2, attempt) * 2000
-        await new Promise(resolve => setTimeout(resolve, waitMs))
-        continue
-      }
-
-      // 其他错误或成功 -> 跳出
-      break
+      return { response: lastResponse, wasRateLimited: lastResponse.status === 429 }
     }
 
-    // 最终仍然失败
-    if (!siliconflowResponse!.ok) {
+    // 第一次尝试：用户选的模型
+    let result = await tryFetchWithModel(body.model, MAX_RETRIES)
+
+    // 付费模型 429 + 还没降级过 -> 自动用免费模型再试一次
+    if (result.wasRateLimited && !isFreeModel(body.model)) {
+      const fallbackResult = await tryFetchWithModel(FREE_FALLBACK_MODEL, 1)
+      if (fallbackResult.response.ok) {
+        result = fallbackResult
+      } else {
+        result = fallbackResult // 免费也不行，返回错误
+      }
+    }
+
+    const siliconflowResponse = result.response
+
+    // 最终失败
+    if (!siliconflowResponse.ok) {
       let errorText = ''
       try {
-        errorText = await siliconflowResponse!.text()
+        errorText = await siliconflowResponse.text()
       } catch {
         errorText = '(无法读取错误响应体)'
       }
 
-      let errorMessage = `硅基流动 API 错误 (${siliconflowResponse!.status})`
+      let errorMessage = `硅基流动 API 错误 (${siliconflowResponse.status})`
 
-      if (siliconflowResponse!.status === 401) {
+      if (siliconflowResponse.status === 401) {
         errorMessage += '：API Key 无效或已过期，请检查 SILICONFLOW_API_KEY 是否正确'
-      } else if (siliconflowResponse!.status === 403) {
+      } else if (siliconflowResponse.status === 403) {
         errorMessage += '：模型已下线或被禁用，请切换其他模型'
-      } else if (siliconflowResponse!.status === 404) {
+      } else if (siliconflowResponse.status === 404) {
         errorMessage += '：模型不存在或 API 地址错误，请检查模型名称是否正确'
-      } else if (siliconflowResponse!.status === 429) {
-        errorMessage += '：请求频率超限（已自动重试2次），请稍后再试或切换免费模型'
-      } else if (siliconflowResponse!.status >= 500) {
+      } else if (siliconflowResponse.status === 429) {
+        errorMessage += '：请求频率超限（已重试并降级免费模型），请稍后再试'
+      } else if (siliconflowResponse.status >= 500) {
         errorMessage += '：硅基流动服务器错误'
       }
 
       return new Response(
         JSON.stringify({ error: `${errorMessage}。详情: ${errorText}` }),
-        { status: siliconflowResponse!.status, headers: JSON_HEADERS }
+        { status: siliconflowResponse.status, headers: JSON_HEADERS }
       )
     }
 

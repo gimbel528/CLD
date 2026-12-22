@@ -27,7 +27,7 @@ const inputText = ref('')
 const isLoading = ref(false)
 const chatContainerRef = ref<HTMLDivElement | null>(null)
 const currentReply = ref('')
-const selectedModel = ref('deepseek-ai/DeepSeek-V4-Flash')
+const selectedModel = ref('Qwen/Qwen2-7B-Instruct')
 const abortController = ref<AbortController | null>(null)
 const showModelDropdown = ref(false)
 
