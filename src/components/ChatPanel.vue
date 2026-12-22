@@ -10,16 +10,16 @@ interface Props {
 const props = defineProps<Props>()
 
 const models = [
-  { id: 'deepseek-ai/DeepSeek-V4.1-Flash', name: 'DeepSeek V4.1-Flash (最新)' },
+  { id: 'deepseek-ai/DeepSeek-V4.1-Flash', name: 'DeepSeek V4.1-Flash (12月新)' },
   { id: 'deepseek-ai/DeepSeek-V4-Pro', name: 'DeepSeek V4 Pro (强推理)' },
   { id: 'deepseek-ai/DeepSeek-V4-Flash', name: 'DeepSeek V4 Flash (快速)' },
   { id: 'deepseek-ai/DeepSeek-V2-Chat', name: 'DeepSeek V2 Chat' },
-  { id: 'deepseek-ai/DeepSeek-Coder-V2-Instruct', name: 'DeepSeek Coder V2' },
-  { id: 'Qwen/Qwen2-72B-Instruct', name: 'Qwen2-72B (高性能)' },
-  { id: 'Qwen/Qwen2-7B-Instruct', name: 'Qwen2-7B (免费)' },
-  { id: 'Qwen/Qwen2-1.5B-Instruct', name: 'Qwen2-1.5B (免费快速)' },
-  { id: 'THUDM/glm-4-9b-chat', name: 'GLM-4-9B (免费)' },
-  { id: 'internlm/internlm2_5-7b-chat', name: 'InternLM2.5-7B (免费)' },
+  { id: 'Qwen/Qwen2.5-72B-Instruct', name: 'Qwen2.5-72B (高性能)' },
+  { id: 'Qwen/Qwen2.5-7B-Instruct', name: 'Qwen2.5-7B (免费)' },
+  { id: 'Qwen/Qwen3-8B', name: 'Qwen3-8B (免费)' },
+  { id: 'Qwen/Qwen3.5-4B', name: 'Qwen3.5-4B (免费快速)' },
+  { id: 'THUDM/glm-4-9b-0414', name: 'GLM-4-9B (免费)' },
+  { id: 'THUDM/glm-z1-9b-0414', name: 'GLM-Z1-9B (免费推理)' },
 ]
 
 const messages = ref<ChatMessage[]>([])
@@ -27,7 +27,7 @@ const inputText = ref('')
 const isLoading = ref(false)
 const chatContainerRef = ref<HTMLDivElement | null>(null)
 const currentReply = ref('')
-const selectedModel = ref('Qwen/Qwen2-7B-Instruct')
+const selectedModel = ref('Qwen/Qwen2.5-7B-Instruct')
 const abortController = ref<AbortController | null>(null)
 const showModelDropdown = ref(false)
 

@@ -63,14 +63,15 @@ export async function onRequestPost(context: {
     const apiUrl = 'https://api.siliconflow.cn/v1/chat/completions'
     const MAX_RETRIES = 2
     // 付费模型 429 时自动降级到这个免费模型
-    const FREE_FALLBACK_MODEL = 'Qwen/Qwen2-7B-Instruct'
+    const FREE_FALLBACK_MODEL = 'Qwen/Qwen2.5-7B-Instruct'
 
     // 免费模型列表（限流独立，不与付费模型共享额度）
     const FREE_MODELS = [
-      'Qwen/Qwen2-7B-Instruct',
-      'Qwen/Qwen2-1.5B-Instruct',
-      'THUDM/glm-4-9b-chat',
-      'internlm/internlm2_5-7b-chat',
+      'Qwen/Qwen2.5-7B-Instruct',
+      'Qwen/Qwen3-8B',
+      'Qwen/Qwen3.5-4B',
+      'THUDM/glm-4-9b-0414',
+      'THUDM/glm-z1-9b-0414',
     ]
 
     const isFreeModel = (modelId: string) => FREE_MODELS.includes(modelId)
